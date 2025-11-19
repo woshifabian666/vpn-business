@@ -1,0 +1,67 @@
+import express from "express";
+import Stripe from "stripe";
+import axios from "axios";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const app = express();
+
+// Stripe
+const stripe = new Stripe(process.env.STRIPE_SECRET);
+
+// Outline API credentials
+const OUTLINE_API_URL = process.env.OUTLINE_API_URL;
+const OUTLINE_CERT = process.env.OUTLINE_CERT;
+
+// Fake database for now
+let users = {};
+
+// --- Outline API functions ---
+
+async function createKey() {
+  const res = await axios.post(
+    `${OUTLINE_API_URL}/keys`,
+    {},
+    { headers: { "X-Outline-API-Token": OUTLINE_CERT } }
+  );
+  return res.data;
+}
+
+async function deleteKey(id) {
+  await axios.delete(`${OUTLINE_API_URL}/keys/${id}`, {
+    headers: { "X-Outline-API-Token": OUTLINE_CERT },
+  });
+}
+
+// Stripe expects RAW body for webhook
+app.post(
+  "/webhook",
+  express.raw({ type: "application/json" }),
+  async (req, res) => {
+    let event;
+
+    try {
+      const sig = req.headers["stripe-signature"];
+      event = stripe.webhooks.constructEvent(
+        req.body,
+        sig,
+        process.env.STRIPE_WEBHOOK_SECRET
+      );
+    } catch (err) {
+      console.error("Webhook error:", err.message);
+      return res.status(400).send(`Webhook Error: ${err.message}`);
+    }
+
+    const data = event.data.object;
+
+    switch (event.type) {
+      // Payment completed: create VPN key
+      case "checkout.session.completed": {
+        const email = data.customer_details.email;
+
+        const key = await createKey();
+        users[email] = key;
+
+        console.log("Key created for:", email, key
+
